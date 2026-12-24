@@ -1,0 +1,48 @@
+<input type="file" multiple hidden (change)="onFilesPicked(fileInput)" #fileInput/>
+
+@if (keyboardVisible()) {
+  <div class="keyboard" (contextmenu)="$event.preventDefault()"
+       (pointerup)="onPointerUp($event)" (pointercancel)="onPointerUp($event)" (pointerleave)="onPointerUp($event)">
+    @for (row of rows; track $index) {
+      <div class="row">
+        @for (cap of row; track $index) {
+          <div class="cap" [style.flex-grow]="cap.w" [class.active]="isActive(cap)" [class.wide]="cap.main.length > 1"
+               (pointerdown)="onCapDown($event, cap)">
+            <span class="fctn">{{ cap.fctn }}</span>
+            <span class="main">{{ cap.main }}@if (cap.shift) {<i>{{ cap.shift }}</i>}</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+}
+
+@if (page(); as p) {
+  <div class="menu">
+    <div class="title">{{ p.title }}</div>
+    @if (p.text) { <p class="text">{{ p.text }}</p> }
+    <div class="items">
+      @for (item of items(); track $index) {
+        <button class="item" [class.current]="$index === index()" (click)="activate($index)">
+          <span>{{ item.label }}</span><span class="note">{{ item.note }}</span>
+        </button>
+      }
+    </div>
+    <div class="hints">
+      <button (click)="activate(index())"><b>A</b> Select</button>
+      <button (click)="back()"><b>B</b> Back</button>
+      <span><b>◀ ▶</b> Change</span>
+      <span><b>L1 R1</b> Page</span>
+      <button (click)="closeMenu()"><b>Start</b> Resume</button>
+    </div>
+  </div>
+} @else if (!advanced) {
+  <button class="corner left" (click)="openMenu()" aria-label="Menu">☰</button>
+  <button class="corner right" (click)="toggleKeyboard()" aria-label="Keyboard">⌨</button>
+}
+@if (advanced) {
+  <button class="corner right close" (click)="closeAdvanced()">Back to the TI</button>
+}
+@if (toast()) {
+  <div class="toast">{{ toast() }}</div>
+}

@@ -1,0 +1,166 @@
+diff --git a/src/app/components/main/main.component.css b/src/app/components/main/main.component.css
+index e058e14..5b0afec 100644
+--- a/src/app/components/main/main.component.css
++++ b/src/app/components/main/main.component.css
+@@ -151,3 +151,33 @@
+         min-width: 0;
+     }
+ }
++
++/* Handheld mode: the console fills the screen and the tabs open on top of it */
++.app.handheld {
++    display: block;
++    width: 100vw;
++    height: 100vh;
++    overflow: hidden;
++    background: #000;
++}
++
++.handheld .console-wrapper {
++    height: 100vh;
++    text-align: center;
++}
++
++.handheld.with-keyboard .console-wrapper {
++    height: 46vh;
++}
++
++.handheld .console {
++    display: block;
++    height: 100%;
++}
++
++.handheld .side-panel {
++    position: fixed;
++    inset: 0;
++    z-index: 55;
++    background: #fff;
++}
+diff --git a/src/app/components/main/main.component.html b/src/app/components/main/main.component.html
+index 50e21c8..f640dd4 100644
+--- a/src/app/components/main/main.component.html
++++ b/src/app/components/main/main.component.html
+@@ -1,7 +1,7 @@
+-@if (sidePanelVisible || toolbarVisible) {
+-  <div class="app" [ngClass]="{'hide-side-panel': !sidePanelVisible, 'hide-main-controls': !toolbarVisible}">
++@if (sidePanelVisible || toolbarVisible || handheld) {
++  <div class="app" [ngClass]="{'hide-side-panel': !sidePanelVisible, 'hide-main-controls': !toolbarVisible, 'handheld': handheld, 'with-keyboard': keyboardVisible}">
+     <div class="console-wrapper">
+-      <app-console class="console" [diskImages]="diskImages()"></app-console>
++      @if (romsReady) { <app-console class="console" [diskImages]="diskImages()"></app-console> }
+     </div>
+     <div class="side-panel" [hidden]="!sidePanelVisible">
+       <mat-tab-group [selectedIndex]="tabIndex" (selectedTabChange)="onTabSelected($event)">
+@@ -53,8 +53,12 @@
+   </div>
+ }
+ 
+-@if (!sidePanelVisible && !toolbarVisible) {
++@if (!sidePanelVisible && !toolbarVisible && !handheld) {
+   <div class="console-wrapper">
+     <app-console class="console" [diskImages]="diskImages()"></app-console>
+   </div>
+ }
++
++@if (handheld) {
++  <handheld [console]="ti994A" [(advanced)]="sidePanelVisible" (keyboardChange)="keyboardVisible = $event"></handheld>
++}
+diff --git a/src/app/components/main/main.component.ts b/src/app/components/main/main.component.ts
+index 264c5b5..ff68865 100644
+--- a/src/app/components/main/main.component.ts
++++ b/src/app/components/main/main.component.ts
+@@ -26,6 +26,7 @@ import {Util} from "../../classes/util";
+ import {Location} from "@angular/common";
+ import {DialogService} from "../../services/dialog.service";
+ import {HttpClient} from "@angular/common/http";
++import {SystemRoms} from '../handheld/system-roms';
+ import {Breakpoint} from "../../classes/breakpoint";
+ 
+ @Component({
+@@ -54,6 +55,9 @@ export class MainComponent implements OnInit, AfterViewInit, OnDestroy {
+     private autoRun = false;
+     public sidePanelVisible = true;
+     public toolbarVisible = true;
++    public handheld = false;
++    public romsReady = true;
++    public keyboardVisible = false;
+     private commandSubscription: Subscription;
+     private eventSubscription: Subscription;
+     private log: Log = Log.getLog();
+@@ -110,6 +114,11 @@ export class MainComponent implements OnInit, AfterViewInit, OnDestroy {
+         if (config) {
+             this.sidePanelVisible = config.sidePanelVisible !== undefined ? config.sidePanelVisible : true;
+             this.toolbarVisible = config.toolbarVisible !== undefined ? config.toolbarVisible : true;
++            this.handheld = !!config.handheld;
++            if (this.handheld) {
++                SystemRoms.load();
++                this.romsReady = SystemRoms.ready;
++            }
+             if (config.settings) {
+                 this.settingsService.setSettings(config.settings);
+             }
+@@ -381,7 +390,7 @@ export class MainComponent implements OnInit, AfterViewInit, OnDestroy {
+         ).catch(
+             (error) => {
+                 console.log("Failed to load latest software from database");
+-                if (this.cartName) {
++                if (this.cartName && !this.handheld) {
+                     return this.loadCartridge(this.cartName);
+                 } else {
+                     return Promise.resolve();
+diff --git a/src/app/emulator/devices/keyboard.ts b/src/app/emulator/devices/keyboard.ts
+index 76a2b21..040a4ea 100644
+--- a/src/app/emulator/devices/keyboard.ts
++++ b/src/app/emulator/devices/keyboard.ts
+@@ -294,6 +294,16 @@ export class Keyboard implements Stateful {
+         this.columns[tiKey.col][tiKey.row] = down;
+     }
+ 
++    /** For on-screen keys and mapped controller buttons */
++    setKey(tiKey: TIKey, down: boolean) {
++        this.setTIKeyDown(tiKey, down);
++    }
++
++    toggleAlphaLock(): boolean {
++        this.alphaLock = !this.alphaLock;
++        return this.alphaLock;
++    }
++
+     isKeyDown(col: number, row: number): boolean {
+         if (col === 6 || col === 7) {
+             this.joystickActiveCountdown = 10;
+diff --git a/src/app/js99er.module.ts b/src/app/js99er.module.ts
+index ef4de83..70c2e32 100644
+--- a/src/app/js99er.module.ts
++++ b/src/app/js99er.module.ts
+@@ -48,6 +48,8 @@ import {MatGridListModule} from "@angular/material/grid-list";
+ import {HexInputFieldComponent} from "./components/hex-input-field/hex-input-field.component";
+ import {ErrorDialogComponent} from "./components/error-dialog/error-dialog.component";
+ 
++import {HandheldComponent} from './components/handheld/handheld.component';
++
+ @NgModule({
+     declarations: [
+         Js99erComponent,
+@@ -65,7 +67,8 @@ import {ErrorDialogComponent} from "./components/error-dialog/error-dialog.compo
+         MainComponent,
+         DebuggerDialogComponent,
+         HexInputFieldComponent,
+-        ErrorDialogComponent
++        ErrorDialogComponent,
++        HandheldComponent
+     ],
+     imports: [
+         BrowserModule,
+diff --git a/src/app/services/config.service.ts b/src/app/services/config.service.ts
+index 9f69695..8525d39 100644
+--- a/src/app/services/config.service.ts
++++ b/src/app/services/config.service.ts
+@@ -4,6 +4,7 @@ import {Settings} from "../classes/settings";
+ export interface ConfigObject {
+     sidePanelVisible?: boolean;
+     toolbarVisible?: boolean;
++    handheld?: boolean;
+     settings?: Settings;
+     cartName?: string;
+     diskURL?: string;
